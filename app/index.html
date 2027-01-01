@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1920, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' blob:; connect-src https: http: blob:; media-src 'self' https: http: blob:; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; worker-src blob:; object-src 'none'; base-uri 'none'"
+    />
+    <title>CinemaOS</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="screen">
+      <main id="page"></main>
+      <nav id="rail" aria-label="Main"></nav>
+      <section id="player" hidden></section>
+      <aside id="modal" hidden></aside>
+      <div id="toast" role="status" hidden></div>
+    </div>
+    <script src="webOSTV.js"></script>
+    <script src="boot.js"></script>
+  </body>
+</html>

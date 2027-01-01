@@ -1,0 +1,14 @@
+CinemaOS community port for LG webOS TV, version 0.4.0
+Modified for webOS on 2027-01-01. Distributed under GPL v3 (see LICENSE).
+Ported from CinemaOS Desktop 1.0.23 by CinemaOS and contributors, derived from
+Nuvio. https://github.com/cinema-os/CinemaOS-Desktop/tree/f9a1138
+The Compose screens (home, details, providers, library, sidebar) are translated
+to HTML, CSS and JavaScript. Icons, logos and fonts are from its resources.
+The 111477 and DesiFlix integrations adapt the Desktop provider logic.
+Format marks come from Desktop composeApp/src/desktopMain/resources/player-ui/logos.
+This version adds HTTP provider selection, request limits and format display.
+The player is from the earlier 0.1.1 port of CinemaOS TV:
+https://github.com/cinema-os/CinemaOS-TV-App/tree/49685d395109d5dc250aad383a14cdaae870bb3e
+Service names and logos belong to their owners.
+Additional software includes LG webOSTV.js (LICENSE-2.0.txt),
+hls.js (HLS-LICENSE.txt) and TweetNaCl.js (public domain).

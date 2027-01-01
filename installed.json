@@ -1,0 +1,42 @@
+{
+  "version": "0.4.0",
+  "shell": {
+    "updater": "de76c386b9a0f97b80d3",
+    "config": "0654004b86b51e28c6ef",
+    "page": "581c99fed5078f1384ce",
+    "appinfo": "fe51b0a1d47daff49f1f",
+    "hls.js": "98594a3b3cc978c5e982"
+  },
+  "assets": {
+    "assets/atmos.svg": "6dd4b66b72e6cbea7066",
+    "assets/ddp.svg": "3e9ff00b37c7bbc1ac7d",
+    "assets/dts.svg": "a1e959e6d9cd4b0313fd",
+    "assets/dv.svg": "2ec59f358894fb5f58d1",
+    "assets/hdr10.svg": "85b9fbdc469fccfc2876",
+    "assets/hdr10p.svg": "9619f73c4c3f26ac5b64",
+    "assets/ic_player_pause.svg": "5aff0974ac61a15f64d4",
+    "assets/ic_player_play.svg": "e300cb87a5e3ba8f8c15",
+    "assets/imax.svg": "c12a4a1e6230e6f21fc4",
+    "assets/jetbrains_sans_bold.ttf": "d26ef4ff3cd01ec62de2",
+    "assets/jetbrains_sans_regular.ttf": "3c788f4a8030eeaaae8f",
+    "assets/jetbrains_sans_semibold.ttf": "f80b4f9da5682df6b451",
+    "assets/mark.png": "002907cf8cb992661185",
+    "assets/playback.mp4": "020e58e01f9c41b86b24",
+    "assets/provider_logo_appletv.png": "29618f13dbded75d0448",
+    "assets/provider_logo_crunchyroll.png": "124e6c46902011560bef",
+    "assets/provider_logo_disney.png": "a0c0af2147fda1a72f35",
+    "assets/provider_logo_hbo.png": "fdec587dae6f7e22b9a2",
+    "assets/provider_logo_hulu.png": "16028469d0d024e05ffe",
+    "assets/provider_logo_netflix.png": "70fa7d32a2f5bd6238bc",
+    "assets/provider_logo_paramount.png": "909f775a400d5ba6a52e",
+    "assets/provider_logo_prime.png": "c8b629f258137b26bd2c",
+    "assets/rating_imdb.png": "f8737d9c7479513fd6b7",
+    "assets/sidebar_anime.svg": "ecfc9b63375c6a4a4bbf",
+    "assets/sidebar_home.svg": "d46c4cffb1348fb3109f",
+    "assets/sidebar_library.svg": "e65af28e6a7b266a8feb",
+    "assets/sidebar_providers.svg": "85bf1f17caae8397df72",
+    "assets/sidebar_search.svg": "04aaac479534120cc840",
+    "assets/sidebar_settings.svg": "79e98bb8cd09fd2cad01",
+    "assets/truehd.svg": "41a13b3b99138d13d832"
+  }
+}

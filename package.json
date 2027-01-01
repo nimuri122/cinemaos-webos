@@ -1,0 +1,21 @@
+{
+  "name": "cinemaos-webos",
+  "version": "0.4.0",
+  "description": "Unofficial LG webOS TV port of CinemaOS",
+  "scripts": {
+    "test": "npm run build && node test-all.mjs",
+    "build": "node build.mjs",
+    "package": "node scripts/package.mjs",
+    "release": "node scripts/release.mjs"
+  },
+  "license": "GPL-3.0",
+  "devDependencies": {
+    "@webos-tools/cli": "3.2.6",
+    "esbuild": "0.28.2",
+    "hls.js": "1.7.5",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3",
+    "tweetnacl": "1.0.3"
+  },
+  "private": true
+}
