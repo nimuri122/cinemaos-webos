@@ -1,6 +1,6 @@
 {
   "name": "cinemaos-webos",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Unofficial LG webOS TV port of CinemaOS",
   "scripts": {
     "test": "npm run build && node test-all.mjs",
