@@ -5,11 +5,18 @@ import {
   matchesDesi,
   lookupManual,
   manualProvider,
+  penguSource,
 } from "./providers";
 const cinema = "https://v3-cinemeta.strem.io",
   kitsu = "https://anime-kitsu.strem.fun";
 const cache = new Map();
-export async function request(url, format = "json", timeout = 12000, signal) {
+export async function request(
+  url,
+  format = "json",
+  timeout = 12000,
+  signal,
+  privateLink = false,
+) {
   const controller = new AbortController();
   if (signal?.aborted) throw Error("Cancelled");
   const cancel = () => controller.abort();
@@ -18,7 +25,8 @@ export async function request(url, format = "json", timeout = 12000, signal) {
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      ...(signal ? { cache: "no-store" } : {}),
+      ...(signal || privateLink ? { cache: "no-store" } : {}),
+      ...(privateLink ? { redirect: "error" } : {}),
       credentials: "omit",
       referrerPolicy: "no-referrer",
     });
@@ -275,6 +283,7 @@ async function streams(provider, m, signal, timeout) {
     "json",
     timeout,
     signal,
+    provider.key === "pengu",
   );
   // The add-on can return a successful HTTP response with a warning
   // disguised as a stream. Never pass its status page to the TV player.
@@ -296,6 +305,37 @@ async function streams(provider, m, signal, timeout) {
   const links = [];
   for (const raw of data.streams) {
     if (!raw) continue;
+    if (
+      provider.key === "pengu" &&
+      (/\/signin\.mp4(?:[?#]|$)/i.test(raw.url) ||
+        /you must sign in|authentication is missing/i.test(
+          raw.title + " " + raw.description,
+        ))
+    )
+      throw Error("PenguPlay sign-in");
+    // Only browser-playable HTTP media. Reject P2P descriptors even when
+    // they include a web seed URL or an HTTP wrapper.
+    if (
+      raw.infoHash ||
+      raw.infohash ||
+      raw.magnet ||
+      raw.torrent ||
+      raw.sources?.some?.((x) => /^(?:magnet:|tracker:|dht:)/i.test(x)) ||
+      raw.externalUrl ||
+      raw.behaviorHints?.headers ||
+      raw.headers ||
+      /\b(?:magnet:|p2p|torrents?|bittorrent|webtorrent|debrid|realdebrid|torbox)\b|\.torrent(?:[?#\s]|$)/i.test(
+        [
+          raw.name,
+          raw.title,
+          raw.description,
+          raw.type,
+          raw.url,
+          raw.rawUrl,
+        ].join(" "),
+      )
+    )
+      continue;
     const s =
       provider.key === "fourMovies"
         ? {
@@ -317,7 +357,10 @@ async function streams(provider, m, signal, timeout) {
       .slice(0, 200);
     links.push({
       url,
-      label: label || String(s.name || "Add-on").split("\n")[0],
+      label:
+        provider.key === "pengu"
+          ? penguSource(s)
+          : label || String(s.name || "Add-on").split("\n")[0],
       manual: !!provider.manual,
       info,
       subs: Array.isArray(s.subtitles) ? s.subtitles : [],
@@ -371,19 +414,24 @@ export async function sources(m, e, settings, signal, report) {
         if (!unique.has(item.url)) unique.set(item.url, item);
     } catch (err) {
       p.status =
-        err.message === "HTTP 429"
-          ? "Request limit reached (HTTP 429). Try later."
-          : err.name === "AbortError"
-            ? "Timed out"
-            : /^HTTP \d+$/.test(err.message)
-              ? err.message
-              : "Unavailable";
+        p.key === "pengu" &&
+        ["PenguPlay sign-in", "HTTP 401", "HTTP 403"].includes(err.message)
+          ? "Sign in again at pengu.uk and replace the link in Stream sources."
+          : err.message === "HTTP 429"
+            ? "Request limit reached (HTTP 429). Try later."
+            : err.name === "AbortError"
+              ? "Timed out"
+              : /^HTTP \d+$/.test(err.message)
+                ? err.message
+                : "Unavailable";
       p.retry = p.key === "custom" && !/^HTTP 4(?!08)/.test(err.message);
     }
     if (!signal.aborted) report(snapshot());
   }
   report(snapshot());
-  await Promise.all(providers.map((p) => lookup(p, 14000)));
+  await Promise.all(
+    providers.map((p) => lookup(p, p.key === "pengu" ? 25000 : 14000)),
+  );
   if (!unique.size && !signal.aborted) {
     const slow = providers.filter((p) => p.retry);
     for (const p of slow) p.status = "Retrying…";

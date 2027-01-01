@@ -7,7 +7,63 @@ const config = btoa("https://a.111477.xyz/::sort=file-desc::limit=" + linkLimit)
   .replace(/=+$/, "")
   .replace(/\+/g, "-")
   .replace(/\//g, "_");
+// Use the personal URL from PenguPlay's Copy Addon URL. Never follow a
+// lookalike origin or a link to the public sign-in video.
+export const penguBase = (base) =>
+  /^https:\/\/pengu\.uk\/[^/?#]+$/.test(base || "");
+const penguNames = [
+  "Arctic",
+  "PenguVOD",
+  "4KHDHub",
+  "2Peckle",
+  "VegaMovies",
+  "MovieBox",
+  "MoviesDrives",
+  "VAPlayer",
+  "VidLink",
+  "HDHub4u",
+  "Cinejoy",
+  "LaMovie",
+  "VidRock",
+  "Flicx",
+  "FlyStream",
+  "VidCore",
+  "KissKH",
+  "Obejrzyj",
+  "SoloLatino",
+  "Moflix",
+  "Miruro",
+  "Anikoto",
+  "ToonWorld4All",
+  "Ani.pm",
+  "Reanime",
+];
+export function penguSource(stream) {
+  // Prefer a named provider over a movie title that happens to contain one.
+  for (const field of [
+    stream.provider,
+    stream.name,
+    stream.description,
+    stream.title,
+  ]) {
+    if (typeof field !== "string") continue;
+    const text = field
+      .normalize("NFKC")
+      .replace(/[^a-z0-9]/gi, "")
+      .toLowerCase();
+    const found = penguNames.find((n) =>
+      text.includes(n.toLowerCase().replace(".", "")),
+    );
+    if (found) return "PenguPlay · " + found;
+  }
+  return "PenguPlay";
+}
 export const builtins = [
+  {
+    key: "pengu",
+    label: "PenguPlay",
+    note: "Use your providers and quality filters from pengu.uk",
+  },
   {
     key: "webstreamr",
     label: "WebStreamr",
@@ -35,7 +91,10 @@ export const builtins = [
   },
 ];
 export const enabled = (p, settings) =>
-  settings.sourceFlags?.[p.key] ?? (!p.optional && settings.builtins !== false);
+  p.key === "pengu"
+    ? penguBase(settings.pengu) && settings.sourceFlags?.pengu !== false
+    : (settings.sourceFlags?.[p.key] ??
+      (!p.optional && settings.builtins !== false));
 export const limitedURL = (url) =>
   /(^|\.)111477\.xyz$/i.test(new URL(url).hostname);
 export function automaticProviders(m, e, id, settings) {
@@ -47,26 +106,29 @@ export function automaticProviders(m, e, id, settings) {
       label: "",
       id: e?.id || m.id,
     });
-  if (id)
-    for (const p of builtins) {
-      if (p.manual || !enabled(p, settings) || p.base === settings.addon)
-        continue;
-      if (p.key === "fourMovies") {
-        if (!/^\d+$/.test(m.moviedb_id) || m.id.startsWith("kitsu:")) continue;
-        const [, season, episode] = id.split(":");
-        const query = e
-          ? "tv&season=" + season + "&episode=" + episode
-          : "movie";
-        list.push({
-          ...p,
-          url:
-            "https://4movie.in/api/hubcloud?tmdb=" +
-            m.moviedb_id +
-            "&type=" +
-            query,
-        });
-      } else list.push({ ...p, id });
+  for (const p of builtins) {
+    if (p.manual || !enabled(p, settings)) continue;
+    if (p.key === "pengu") {
+      const titleId = id || e?.id || m.id;
+      if (/^(?:tt\d+|kitsu:\d+)(?::\d+)*$/.test(titleId))
+        list.push({ ...p, base: settings.pengu, id: titleId });
+      continue;
     }
+    if (!id || (p.base && p.base === settings.addon)) continue;
+    if (p.key === "fourMovies") {
+      if (!/^\d+$/.test(m.moviedb_id) || m.id.startsWith("kitsu:")) continue;
+      const [, season, episode] = id.split(":");
+      const query = e ? "tv&season=" + season + "&episode=" + episode : "movie";
+      list.push({
+        ...p,
+        url:
+          "https://4movie.in/api/hubcloud?tmdb=" +
+          m.moviedb_id +
+          "&type=" +
+          query,
+      });
+    } else list.push({ ...p, id });
+  }
   return list;
 }
 // DesiFlix sometimes returns a different title. Reject mismatched years and episodes.

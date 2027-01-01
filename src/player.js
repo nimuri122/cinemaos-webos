@@ -1,4 +1,5 @@
 import "./loading-indicator";
+import { scrubber } from "./scrub";
 import {
   summary,
   sources,
@@ -69,6 +70,7 @@ function buffer(active) {
 }
 function remember(s, ended = false) {
   if (!s.video || s.movie.id === "direct") return;
+  if (!ended && s.scrub?.moving) return;
   const { currentTime: position, duration } = s.video;
   const id = s.movie.id;
   const known = Number.isFinite(duration) && duration > 0;
@@ -116,6 +118,9 @@ function nextEpisode(s) {
     : null;
 }
 function unload(s) {
+  s.scrub?.cancel();
+  s.scrub = null;
+  s.lastSeek = 0;
   clearInterval(s.timeout);
   clearInterval(s.drawing);
   s.panel = null;
@@ -200,6 +205,10 @@ export async function watch(movie, episode, onExit, direct, enterURL) {
     const count = s.links.length;
     for (const item of result.items)
       if (!s.links.some((link) => link.url === item.url)) s.links.push(item);
+    if (result.status.includes("Sign in again at pengu.uk") && !s.penguNotice) {
+      s.penguNotice = true;
+      toast("Reconnect PenguPlay in Settings → Stream sources.");
+    }
     s.status = result.status;
     if (s.panel?.title === "Quality" && count !== s.links.length)
       s.panel.paint();
@@ -516,28 +525,44 @@ function toggle(s) {
   }
   show(s);
 }
-// Holding the button speeds up: 10 s, then 30 s, then 60 s per step.
-function seek(s, direction) {
+function jumpTo(s, target, key) {
   const v = s.video;
-  if (!Number.isFinite(v?.duration)) return;
+  if (
+    !Number.isFinite(v?.duration) ||
+    v.duration <= 0 ||
+    !Number.isFinite(target)
+  ) {
+    toast("Waiting for the video duration. Try again shortly.");
+    return;
+  }
+  const at = Math.max(0, Math.min(v.duration - 0.5, target));
+  if (s.scrub) s.scrub.preview(at, key);
+  else {
+    v.currentTime = at;
+    s.paint();
+  }
+  show(s);
+}
+// Only accelerate a continuous hold, not individual taps.
+function seek(s, direction, key, repeat) {
   const now = Date.now();
-  s.run = now - (s.lastSeek || 0) < 260 ? s.run + 1 : 0;
+  s.run =
+    repeat && direction === s.lastDirection && now - (s.lastSeek || 0) < 550
+      ? s.run + 1
+      : 0;
+  s.lastDirection = direction;
   s.lastSeek = now;
   const step =
     Math.abs(direction) > 1 ? 1 : s.run > 24 ? 60 : s.run > 8 ? 30 : 10;
-  v.currentTime = Math.max(
-    0,
-    Math.min(v.duration - 0.5, v.currentTime + direction * step),
-  );
-  s.paint?.();
-  show(s);
+  jumpTo(s, (s.scrub?.target ?? s.video.currentTime) + direction * step, key);
 }
+document.addEventListener("keyup", (e) => session?.scrub?.release(e.keyCode));
 export function playerBack() {
   if (!session?.panel) return false;
   closePanel(session);
   return true;
 }
-export function playerKey(k) {
+export function playerKey(k, repeat = false, fromRemote = true) {
   const s = session;
   if (!s) return false;
   const v = s.video;
@@ -553,7 +578,7 @@ export function playerKey(k) {
     return true;
   }
   if (k === 412 || k === 417) {
-    seek(s, k === 412 ? -30 : 30);
+    seek(s, k === 412 ? -30 : 30, k, repeat);
     return true;
   }
   if (s.panel) {
@@ -568,7 +593,7 @@ export function playerKey(k) {
     ((hidden && !card) || document.activeElement === s.slider)
   ) {
     focus(s.slider);
-    seek(s, k === 37 ? -1 : 1);
+    seek(s, k === 37 ? -1 : 1, fromRemote ? k : undefined, repeat);
     return true;
   }
   if (hidden && [13, 38, 40].includes(k)) {
@@ -1248,12 +1273,9 @@ async function start(s, index) {
     "Seek",
     (e) => {
       const rect = slider.getBoundingClientRect();
-      if (e.detail && Number.isFinite(v.duration)) {
-        v.currentTime =
-          v.duration *
-          Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-        s.paint();
-      } else toggle(s);
+      if (e.detail)
+        jumpTo(s, (v.duration * (e.clientX - rect.left)) / rect.width);
+      else toggle(s);
     },
     "seek",
     div("bar", loaded, fill),
@@ -1451,8 +1473,24 @@ async function start(s, index) {
     stuckSince = Date.now();
     lastTime = v.currentTime;
   };
+  if (link.manual) {
+    s.scrub = scrubber(v, {
+      resetClock,
+      paint: () => s.paint(),
+      warn: toast,
+      canCorrect: () =>
+        !serverWait() &&
+        !s.panel &&
+        modal.hidden &&
+        !v.ended &&
+        (performance.getEntriesByName?.(link.url) || []).every(
+          (entry) => entry.responseStatus !== 429,
+        ),
+    });
+  }
   const tick = () => {
     if (!active()) return;
+    s.scrub?.check();
     if (document.hidden || s.paused) {
       resetClock();
       return;
@@ -1477,13 +1515,15 @@ async function start(s, index) {
     }
     if (!firstFrame || elapsed > 2) {
       if (!s.loading) setLoading(true);
-      const phase = firstFrame
-        ? "Buffering…"
-        : v.readyState > 0
-          ? "Starting video…"
-          : received
-            ? "Reading video…"
-            : "Connecting…";
+      const phase = s.scrub?.moving
+        ? "Seeking to " + time(s.scrub.target) + "…"
+        : firstFrame
+          ? "Buffering…"
+          : v.readyState > 0
+            ? "Starting video…"
+            : received
+              ? "Reading video…"
+              : "Connecting…";
       info.textContent =
         phase + (link.desc && !firstFrame ? "   " + link.desc : "");
       // Offer a way out only once the wait is noticeable.
@@ -1493,7 +1533,7 @@ async function start(s, index) {
     }
     // Slow range servers often need separate header, index and media reads.
     const slowStart = received || v.readyState > 0 || link.manual;
-    const limit = firstFrame ? 20 : slowStart ? 65 : 26;
+    const limit = s.scrub?.moving ? 65 : firstFrame ? 20 : slowStart ? 65 : 26;
     if (elapsed >= limit)
       fail(
         firstFrame
@@ -1542,17 +1582,23 @@ async function start(s, index) {
       again(s, next);
     } else stop(true);
   };
+  let initialMetadata = true;
   v.onloadedmetadata = () => {
     if (!active()) return;
     if (s.speed) v.playbackRate = s.speed;
     s.labels();
+    // A range reopen can emit loadedmetadata again. Never restore the old
+    // resume bookmark over a seek in progress.
+    if (!initialMetadata) return;
+    initialMetadata = false;
     const p = historyItems[s.movie.id];
     if (p && p.episode === s.episode?.id && p.position < v.duration - 1)
       v.currentTime = p.position;
   };
   let updated = 0;
   s.paint = () => {
-    const { currentTime: at, duration } = v;
+    const duration = v.duration;
+    const at = s.scrub?.target ?? v.currentTime;
     clock.textContent = time(at);
     if (!Number.isFinite(duration) || duration <= 0) return;
     clock.textContent = time(at) + " / " + time(duration);
@@ -1567,7 +1613,7 @@ async function start(s, index) {
         hour: "numeric",
         minute: "2-digit",
       });
-    if (!cardRow) return;
+    if (!cardRow || s.scrub?.pending) return;
     const due = left < Math.min(30, duration * 0.1);
     cardStatus.textContent = settings.auto
       ? "Starts in " + Math.ceil(left) + " s"
@@ -1649,6 +1695,7 @@ async function start(s, index) {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && session?.video) {
     remember(session);
+    session.scrub?.cancel();
     session.paused = true;
     session.video.pause();
   }

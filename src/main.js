@@ -1,4 +1,4 @@
-import { builtins, enabled, limitedURL } from "./providers";
+import { builtins, enabled, limitedURL, penguBase } from "./providers";
 // Screens ported from CinemaOS Desktop (composeApp/src/commonMain): HomeScreen,
 // HomeHeroSection, HomeContinueWatchingSection, HomeProvidersRow, ProviderScreen,
 // DesktopDetailHero, DetailSeriesContent, LibraryScreen and DesktopHoverSidebar.
@@ -50,6 +50,14 @@ import {
   tasteVersion,
 } from "./taste";
 import { watch, playerKey, playerBack, stop, playing } from "./player";
+
+// Move a previously pasted PenguPlay manifest out of the visible add-on
+// editor. Leave unrelated add-ons alone.
+if (penguBase(settings.addon)) {
+  if (!settings.pengu) settings.pengu = settings.addon;
+  settings.addon = "";
+  save("options", settings);
+}
 
 // ---- navigation -----------------------------------------------------------
 const tabs = {
@@ -786,6 +794,96 @@ function libraryScreen(view) {
 }
 
 // ---- settings -------------------------------------------------------------
+function penguSetup(done) {
+  const input = node("input", "url");
+  input.type = "password";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.placeholder = "Paste your PenguPlay add-on URL";
+  input.setAttribute("aria-label", "PenguPlay add-on URL");
+  let busy = false;
+  const finish = (base, on) => {
+    if (!input.isConnected) return;
+    if (base) settings.pengu = base;
+    else delete settings.pengu;
+    settings.sourceFlags = { ...settings.sourceFlags, pengu: on };
+    save("options", settings);
+    input.value = "";
+    dismiss();
+    done();
+  };
+  const submit = async () => {
+    if (busy) return;
+    const base = addonBase(input.value);
+    if (
+      !base ||
+      !penguBase(base) ||
+      !/\/manifest\.json\/?$/i.test(input.value.trim())
+    )
+      return toast("Use Copy Addon URL on pengu.uk after signing in.");
+    busy = true;
+    try {
+      const data = await request(
+        base + "/manifest.json",
+        "json",
+        12000,
+        undefined,
+        true,
+      );
+      if (
+        data?.id !== "com.penguplay" ||
+        !data.resources?.some((r) => (r.name || r) === "stream")
+      )
+        throw Error();
+      if (!input.isConnected) return;
+      finish(base, true);
+      toast("PenguPlay saved. Sign-in is checked on Play.");
+    } catch {
+      if (input.isConnected)
+        toast("Could not verify the PenguPlay add-on. Check the URL.");
+    } finally {
+      busy = false;
+    }
+  };
+  input.onkeydown = (e) => {
+    if (e.keyCode === 13) {
+      e.preventDefault();
+      e.stopPropagation();
+      submit();
+    }
+  };
+  const connected = settings.pengu,
+    on = settings.sourceFlags?.pengu !== false;
+  dialog("PenguPlay", [
+    div(
+      "sub",
+      "Sign in at pengu.uk, select your providers and quality, then choose Copy Addon URL. Paste it below. This private link is saved on this TV.",
+    ),
+    ...(connected
+      ? [
+          choice(
+            on ? "Turn off PenguPlay" : "Turn on PenguPlay",
+            () => finish(connected, !on),
+            "Keep the saved link on this TV",
+          ),
+        ]
+      : []),
+    row(input),
+    row(
+      btn(connected ? "Replace link" : "Connect PenguPlay", submit, "primary"),
+    ),
+    ...(connected
+      ? [
+          choice(
+            "Disconnect PenguPlay",
+            () => finish("", false),
+            "Remove the link from this TV",
+          ),
+        ]
+      : []),
+  ]);
+}
+
 function preferences() {
   blank();
   const item = (el) => {
@@ -799,6 +897,11 @@ function preferences() {
         const item = choice(
           p.label,
           () => {
+            if (p.key === "pengu")
+              return penguSetup(() => {
+                updateSources();
+                sourceMenu.querySelector("button").click();
+              });
             settings.sourceFlags = {
               ...settings.sourceFlags,
               [p.key]: !enabled(p, settings),
@@ -812,7 +915,15 @@ function preferences() {
         function paintSource() {
           const on = enabled(p, settings);
           item.querySelector(".choiceTitle").textContent =
-            p.label + "   ·   " + (on ? (p.manual ? "Manual" : "On") : "Off");
+            p.label +
+            "   ·   " +
+            (p.key === "pengu" && !settings.pengu
+              ? "Set up"
+              : on
+                ? p.manual
+                  ? "Manual"
+                  : "On"
+                : "Off");
           item.querySelector("button").setAttribute("aria-pressed", String(on));
         }
         paintSource();
@@ -977,6 +1088,8 @@ function urlDialog(addon, play, onCancel) {
       return;
     }
     const base = addonBase(input.value);
+    if (base && new URL(base).hostname === "pengu.uk")
+      return toast("Connect PenguPlay under Settings → Stream sources.");
     if (base && limitedURL(base))
       return toast("Use Stream sources → 111477 for manual searches.");
     if (!base) return toast("Enter a manifest URL without a query string.");
@@ -1316,7 +1429,7 @@ document.addEventListener("keydown", (e) => {
     if (!e.repeat) back();
     return;
   }
-  if (playing() && modal.hidden && playerKey(k)) {
+  if (playing() && modal.hidden && playerKey(k, e.repeat)) {
     e.preventDefault();
     return;
   }
@@ -1334,7 +1447,8 @@ document.addEventListener(
   (e) => {
     e.preventDefault();
     const k = e.deltaY > 0 ? 40 : 38;
-    if (e.deltaY && !(playing() && modal.hidden && playerKey(k))) navigate(k);
+    if (e.deltaY && !(playing() && modal.hidden && playerKey(k, false, false)))
+      navigate(k);
   },
   { passive: false },
 );

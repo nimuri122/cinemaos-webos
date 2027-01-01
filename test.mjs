@@ -121,6 +121,43 @@ async function runSession(options, body) {
     state.requests.push(url.host + path);
     const json = (data) => route.fulfill({ headers, json: data });
     if (state.offline) return route.abort();
+    if (url.hostname === "pengu.uk") {
+      if (path === "/test-config/manifest.json")
+        return json({ id: "com.penguplay", resources: [{ name: "stream" }] });
+      if (options.expired)
+        return json({
+          streams: [
+            {
+              name: "PenguPlay",
+              title: "You must sign in",
+              url: "https://pengu.uk/signin.mp4",
+            },
+          ],
+        });
+      return json({
+        streams: [
+          {
+            name: "PenguPlay · Arctic",
+            title: "4K Dolby Vision Atmos",
+            url: "https://cdn.invalid/other.mp4",
+          },
+          {
+            name: "PenguPlay · Cinejoy",
+            title: "1080p",
+            url: "https://cdn.invalid/master.m3u8",
+          },
+          { name: "magnet", url: "magnet:?xt=invalid" },
+          { name: "P2P", url: "https://cdn.invalid/p2p.mp4" },
+          { infoHash: "test", url: "https://cdn.invalid/invalid.mp4" },
+          { url: "https://cdn.invalid/file.torrent" },
+          {
+            url: "https://cdn.invalid/proxy.mp4",
+            behaviorHints: { proxyHeaders: { request: {} } },
+          },
+          { name: "External", externalUrl: "https://external.invalid" },
+        ],
+      });
+    }
     if (path.startsWith("/catalog/")) {
       const series = path.includes("/series/") || path.includes("/anime/");
       if (path.includes("search="))
@@ -371,7 +408,10 @@ async function runSession(options, body) {
       "Saved data:",
       await page.evaluate(() =>
         Object.keys(localStorage).map(
-          (k) => k + " " + localStorage[k].slice(0, 160),
+          (k) =>
+            k +
+            " " +
+            (k === "cos.options" ? "[private]" : localStorage[k].slice(0, 160)),
         ),
       ),
     );
@@ -621,6 +661,298 @@ const cases = [
       await t.button("Subtitles").click();
       await t.button("Off").click();
       await t.caption("");
+    },
+  ),
+  session(
+    {
+      name: "PenguPlay: masked setup, individual labels, filtering and disconnect",
+      providers: true,
+      onlyManual: true,
+      auto: false,
+      streams: [],
+    },
+    async (t) => {
+      await t.tab("Settings");
+      await t.button("Stream sources").click();
+      await t.button("PenguPlay").click();
+      const input = t.page.getByLabel("PenguPlay add-on URL");
+      assert.equal(await input.getAttribute("type"), "password");
+      await input.fill("https://pengu.uk.invalid/private/manifest.json");
+      await t.button("Connect PenguPlay").click();
+      await t.page.getByText(/^Use Copy Addon URL/).waitFor();
+      assert(!t.state.requests.some((u) => u.includes("pengu.uk")));
+      await input.fill("stremio://pengu.uk/test-config/manifest.json");
+      await t.button("Connect PenguPlay").click();
+      await t.page
+        .getByText(/PenguPlay +· +On/)
+        .first()
+        .waitFor();
+      await t.remote(461);
+      await t.page.reload();
+      await t
+        .shelf("Popular Movies")
+        .locator('[aria-label="Horror 4"]')
+        .click();
+      await t.button("Play").click();
+      const list = t.page.locator("#modal .choice", {
+        hasText: "PenguPlay · ",
+      });
+      await list.first().waitFor();
+      assert.equal(await list.count(), 2);
+      assert.match(
+        await list.allInnerTexts().then((a) => a.join(" ")),
+        /PenguPlay · Cinejoy/,
+      );
+      assert.equal(
+        await list
+          .filter({ hasText: "Arctic" })
+          .locator(".formatMarks")
+          .getAttribute("aria-label"),
+        "4K, Dolby Vision, Dolby Atmos",
+      );
+      assert(
+        t.state.requests.includes(
+          "pengu.uk/test-config/stream/movie/tt204.json",
+        ),
+      );
+      assert(
+        t.state.requests.includes("addon.invalid/stream/movie/tt204.json"),
+      );
+      assert(
+        !(await t.page.locator("body").innerText()).includes("test-config"),
+      );
+      await list.filter({ hasText: "Cinejoy" }).click();
+      await t.started();
+      await t.remote(413);
+      await t.remote(461);
+      await t.tab("Settings");
+      await t.button("Stream sources").click();
+      await t.button("PenguPlay").click();
+      assert.equal(await input.inputValue(), "");
+      await t.button("Turn off PenguPlay").click();
+      await t.button("PenguPlay").click();
+      await t.button("Disconnect PenguPlay").click();
+      const prefs = await t.page.evaluate(() =>
+        JSON.parse(localStorage.getItem("cos.options")),
+      );
+      assert(!prefs.pengu);
+      assert.equal(prefs.addon, "https://addon.invalid");
+    },
+  ),
+  session(
+    {
+      name: "PenguPlay: sign-in response is never played",
+      providers: true,
+      onlyManual: true,
+      expired: true,
+    },
+    async (t) => {
+      await t.tab("Settings");
+      await t.button("Stream sources").click();
+      await t.button("PenguPlay").click();
+      await t.page
+        .getByLabel("PenguPlay add-on URL")
+        .fill("https://pengu.uk/test-config/manifest.json");
+      await t.button("Connect PenguPlay").click();
+      await t.page
+        .getByText(/PenguPlay +· +On/)
+        .first()
+        .waitFor();
+      await t.remote(461);
+      await t.tab("Home");
+      await t
+        .shelf("Popular Movies")
+        .locator('[aria-label="Horror 4"]')
+        .click();
+      await t.button("Play").click();
+      await t.page
+        .locator("#modal")
+        .getByText(/Sign in again at pengu.uk/)
+        .waitFor();
+      assert(!t.state.requests.some((a) => a.includes("signin.mp4")));
+      assert.equal(await t.page.locator("video").count(), 0);
+    },
+  ),
+  session(
+    {
+      name: "111477 scrubbing: one jump per burst, paused and slow seeks",
+      providers: true,
+      onlyManual: true,
+    },
+    async (t) => {
+      await t
+        .shelf("Popular Movies")
+        .locator('[aria-label="Horror 4"]')
+        .click();
+      await t.button("Play").click();
+      await t.button("Check 111477").click();
+      await t.page.locator("#modal .choice", { hasText: "2160p" }).click();
+      await t.started();
+      await t.page.waitForSelector(".opening", { state: "hidden" });
+      await t.remote(19);
+      const video = t.page.locator("video");
+      // Count actual requests to the media element, independently of Chrome's cache.
+      await video.evaluate((v) => {
+        const prop = Object.getOwnPropertyDescriptor(
+          HTMLMediaElement.prototype,
+          "currentTime",
+        );
+        v.jumps = [];
+        Object.defineProperty(v, "currentTime", {
+          get() {
+            return prop.get.call(v);
+          },
+          set(n) {
+            this.jumps.push(n);
+            prop.set.call(v, n);
+          },
+        });
+      });
+      const jumps = () => video.evaluate((v) => v.jumps);
+      const settled = async (n) =>
+        t.page.waitForFunction((count) => {
+          const v = document.querySelector("video");
+          return v?.jumps?.length === count && !v.seeking;
+        }, n);
+      await t.button("Seek").focus();
+      await t.key("ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft");
+      assert.deepEqual(
+        await jumps(),
+        [],
+        "taps must preview without making individual range requests",
+      );
+      assert.match(await t.page.locator(".time").first().innerText(), /00:2\d/);
+      await settled(1);
+      assert(
+        await video.evaluate(
+          (v) => v.paused && v.currentTime >= 20 && v.currentTime < 23,
+        ),
+      );
+      await t.page.keyboard.down("ArrowLeft");
+      await t.page.waitForTimeout(460);
+      await t.page.keyboard.down("ArrowLeft");
+      assert.equal((await jumps()).length, 1);
+      await t.page.keyboard.up("ArrowLeft");
+      await settled(2);
+      assert(await video.evaluate((v) => v.currentTime < 3));
+      await t.button("Forward 10 seconds").click();
+      await t.button("Forward 10 seconds").click();
+      await settled(3);
+      assert(
+        await video.evaluate((v) => v.currentTime >= 20 && v.currentTime < 23),
+      );
+      await t.button("Seek").click({ position: { x: 200, y: 15 } });
+      await settled(4);
+      assert(
+        await video.evaluate((v) => v.currentTime > 2 && v.currentTime < 9),
+      );
+      await t.remote(415);
+      await t.started();
+      // Emulate a slow range fetch across the previous 20-second stall limit.
+      await video.evaluate((v) => {
+        Object.defineProperty(v, "seeking", {
+          get: () => true,
+          configurable: true,
+        });
+      });
+      await t.remote(417);
+      await t.page.waitForFunction(
+        () => document.querySelector("video").jumps.length === 5,
+      );
+      await t.page.evaluate(() => {
+        const original = Date.now;
+        Date.now = () => original() + 26000;
+      });
+      await t.page.waitForTimeout(750);
+      assert.equal(
+        await video.count(),
+        1,
+        "a slow seek should keep the selected link",
+      );
+      await t.page
+        .getByText(/Seeking to /)
+        .first()
+        .waitFor();
+      await video.evaluate((v) => delete v.seeking);
+      await t.page.waitForSelector(".opening", { state: "hidden" });
+      await t.remote(412);
+      await t.remote(413);
+      await t.page.waitForTimeout(900);
+      assert.equal(await video.count(), 0);
+      assert.equal(
+        t.state.requests.filter((a) => a.includes("111477")).length,
+        1,
+      );
+    },
+  ),
+  session(
+    {
+      name: "111477 snapback: verify landing and bound correction",
+      providers: true,
+      onlyManual: true,
+    },
+    async (t) => {
+      await t
+        .shelf("Popular Movies")
+        .locator('[aria-label="Horror 4"]')
+        .click();
+      await t.button("Play").click();
+      await t.button("Check 111477").click();
+      await t.page.locator("#modal .choice", { hasText: "2160p" }).click();
+      await t.started();
+      await t.page.waitForSelector(".opening", { state: "hidden" });
+      const video = t.page.locator("video");
+      await video.evaluate((v) => {
+        const prop = Object.getOwnPropertyDescriptor(
+          HTMLMediaElement.prototype,
+          "currentTime",
+        );
+        v.jumps = [];
+        Object.defineProperty(v, "currentTime", {
+          get() {
+            return prop.get.call(v);
+          },
+          set(n) {
+            this.jumps.push(n);
+            if (this.jumps.length === 1) {
+              // A range reopen reports fresh metadata and returns to the old time.
+              const old = prop.get.call(v);
+              prop.set.call(v, n);
+              this.dispatchEvent(new Event("waiting"));
+              setTimeout(() => {
+                this.dispatchEvent(new Event("loadedmetadata"));
+                prop.set.call(v, old);
+              }, 250);
+            } else if (this.jumps.length === 2) prop.set.call(v, n);
+            // Reject subsequent attempts so we can test the error and retry cap.
+          },
+        });
+      });
+      const jumps = () => video.evaluate((v) => v.jumps);
+      await t.button("Seek").focus();
+      await t.key("ArrowRight", "ArrowRight");
+      await t.page.waitForFunction(
+        () =>
+          document.querySelector("video")?.currentTime >= 20 &&
+          document.querySelector("video").jumps.length >= 2,
+      );
+      let targets = await jumps();
+      assert.equal(targets.length, 2);
+      assert.equal(targets[0], targets[1]);
+      await t.page.waitForTimeout(1700);
+      assert.equal((await jumps()).length, 2);
+      await t.remote(19);
+      await t.button("Back 10 seconds").click();
+      await t.page.getByText(/couldn't seek there/).waitFor();
+      targets = await jumps();
+      assert.equal(targets.length, 4);
+      assert.equal(targets[2], targets[3]);
+      assert(await video.evaluate((v) => v.paused && v.currentTime >= 20));
+      assert.equal(
+        t.state.requests.filter((a) => a.includes("111477")).length,
+        1,
+      );
+      assert(!t.state.requests.some((a) => a.includes("bad.mp4")));
     },
   ),
   session(

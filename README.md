@@ -16,9 +16,19 @@ The app asks for up to two 111477 links in one manual search. It caches matches 
 
 Quality badges describe what the source advertises in its metadata, filename or HLS playlist. A format can be present without a badge if the source omits those details. TV, receiver and audio output compatibility vary. If a link has a black screen or no sound, try an H.264 MP4 or HLS source.
 
+## PenguPlay
+
+Sign in on [pengu.uk](https://pengu.uk/), choose providers, audio and quality filters, save, then select **Copy Addon URL**. On the TV open **Settings → Stream sources → PenguPlay**, paste the personal URL and select **Connect PenguPlay**. Do not share that URL. It includes your credentials. The app masks it in the editor and stores it in the TV's local settings. **Turn off** pauses lookups and **Disconnect** deletes the link.
+
+One PenguPlay lookup uses the providers selected in your account. The source list displays a provider name when the result identifies it. The player accepts browser-compatible HTTP media and HLS. It filters out recognized P2P, torrent and debrid entries, external players and links requiring custom headers. Disable Autoplay to choose a stream before playback.
+
+## Seeking on 111477
+
+Focus the timeline. Tap Left or Right for ten seconds or hold to move farther. The preview moves immediately. Nearby taps trigger one jump when you stop. If the video returns to the previous time, the player can correct it once on the same stream when the TV reports that position is seekable. It won't fetch another 111477 link. If the source cannot seek there, choose a different link under **Quality**.
+
 ## Automatic updates
 
-Versions 0.3.0 and 0.4.0 check the [signed feed](https://raw.githubusercontent.com/nimuri122/cinemaos-webos/main/update.json) four seconds after startup. Leave the app open until the download finishes. The update takes effect at the next full launch. To apply it immediately, open **Settings → App updates**, wait for **Restart to update**, then press OK. Returning from standby can resume the same app session.
+Versions 0.3.0 and later check the [signed feed](https://raw.githubusercontent.com/nimuri122/cinemaos-webos/main/update.json) four seconds after startup. Leave the app open until the download finishes. The update takes effect at the next full launch. To apply it immediately, open **Settings → App updates**, wait for **Restart to update**, then press OK. Returning from standby can resume the same app session.
 
 ## Testing
 
